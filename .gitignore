@@ -4,3 +4,4 @@ __pycache__/
 *.part
 *.log
 .DS_Store
+!docs/images/*.jpg
