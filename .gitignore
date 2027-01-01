@@ -5,3 +5,4 @@ __pycache__/
 *.log
 .DS_Store
 !docs/images/*.jpg
+!mac/console_font.bin

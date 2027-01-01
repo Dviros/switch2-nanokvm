@@ -55,7 +55,8 @@ class Steps(unittest.TestCase):
 
     def test_mistakes(self):
         for bad in ("Q", "", "LS:300,0", "LS:1", "LS", "A:5+B", "A:x", "A:-1", "A:60001",
-                    "DOWN*0", "DOWN*101", "wait:", "A:1:2"):
+                    "DOWN*0", "DOWN*101", "wait:", "A:1:2",
+                    "UP+DOWN", "RIGHT+A+left:500", "A>UP+DOWN"):
             with self.subTest(bad), self.assertRaises((ValueError, IndexError)):
                 s.parse(bad)
 
@@ -66,6 +67,32 @@ class Press(unittest.TestCase):
             for steps in ([], ["NOPE"], ["A", "B:x"]):
                 with self.subTest(steps), self.assertRaises(SystemExit):
                     s.press(steps)
+
+    def press_with(self, **ask):
+        with mock.patch.object(s, "on", lambda: True), mock.patch.object(s, "ask", **ask), \
+                self.assertRaises(SystemExit) as caught:
+            s.press(["A"])
+        return caught.exception
+
+    def test_nothing_was_pressed(self):
+        for ask in ({"side_effect": ConnectionRefusedError()}, {"side_effect": FileNotFoundError()},
+                    {"return_value": "error: bad line"}):
+            with self.subTest(ask):
+                e = self.press_with(**ask)
+                self.assertNotIsInstance(e, s.Unsure)
+                self.assertIn("nothing was pressed", str(e))
+
+    def test_unknown_whether_pressed(self):
+        for ask in ({"side_effect": TimeoutError("timed out")}, {"side_effect": ConnectionResetError()},
+                    {"return_value": "not connected"}, {"return_value": ""}):
+            with self.subTest(ask):
+                e = self.press_with(**ask)
+                self.assertIsInstance(e, s.Unsure)
+                self.assertIn("unknown result", str(e))
+
+    def test_diagonals_are_allowed(self):
+        for token in ("UP+LEFT", "DOWN+RIGHT+A", "UP>DOWN"):
+            s.parse(token)
 
     def test_finished_steps_are_sent(self):
         with mock.patch.object(s, "on", lambda: True), \

@@ -169,6 +169,10 @@ def duration(text):
     return ms
 
 
+class Unsure(SystemExit):
+    """It is not known whether the buttons were pressed. Exit code 3."""
+
+
 def parse(token):
     """One token -> list of (report body, hold_ms, gap_ms)."""
     if token.lower() in SHORTCUTS:
@@ -197,6 +201,9 @@ def parse(token):
             if i != len(parts) - 1 or len(rest) != 1:
                 raise ValueError("the hold time goes last: " + token)
             hold = duration(rest[0])
+    for a, b in (("UP", "DOWN"), ("LEFT", "RIGHT")):
+        if a in buttons and b in buttons:
+            raise ValueError(f"no controller can press {a} and {b} together: {token}")
     count = int(times or 1)
     if not 1 <= count <= 100:
         raise ValueError("repeat 1 to 100 times: " + times)
@@ -428,15 +435,24 @@ def press(tokens):
     try:
         steps = [s for t in tokens for s in parse(t)]
     except (ValueError, IndexError) as e:
-        raise SystemExit(f"bad step: {e}")
+        raise SystemExit(f"nothing was pressed, bad step: {e}")
     if not steps:
         raise SystemExit("nothing to press")
     if not on():
-        raise SystemExit("the console has not accepted the controller; see " + LOG)
-    r = ask(json.dumps([(b.hex(), hold, gap) for b, hold, gap in steps]),
-            10 + sum(hold + gap for _, hold, gap in steps) / 1000)
+        raise SystemExit("nothing was pressed, the console has not accepted the controller; see "
+                         + LOG)
+    try:
+        r = ask(json.dumps([(b.hex(), hold, gap) for b, hold, gap in steps]),
+                10 + sum(hold + gap for _, hold, gap in steps) / 1000)
+    except (ConnectionRefusedError, FileNotFoundError):
+        raise SystemExit("nothing was pressed, the controller program is not running") from None
+    except OSError as e:
+        r = str(e)
+    if r.startswith("error:"):
+        raise SystemExit("nothing was pressed, " + r)
     if r != "ok":
-        raise SystemExit(r or "no answer from the controller")
+        raise Unsure("unknown result, some of the buttons may have been pressed. Look at the "
+                     f"screen before you press again ({r or 'no answer from the controller'})")
 
 
 def picture_within(seconds):
@@ -563,4 +579,8 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except Unsure as unsure:
+        print(unsure, file=sys.stderr)
+        sys.exit(3)

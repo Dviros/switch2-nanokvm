@@ -60,6 +60,7 @@ app 0.2.7), on 1 January 2027.
 | Buttons | All 16 in the console's own "Test Controller Buttons", plus HOME |
 | Sticks | Left and right, checked by moving through menus |
 | Screenshots | 1080p JPEG, also while someone watches in the browser |
+| Screen as text | Homebrew consoles exact, other screens by text recognition, see [below](#models-that-cannot-see) |
 | Sleep and wake | Works remotely, also from deep sleep, see [below](#sleep-and-wake) |
 | MCP server | Screenshot, buttons, wake, USB log, and the KVM's own tools |
 
@@ -201,6 +202,54 @@ $ codex mcp add switch2 -- /path/to/switch2-nanokvm/switch2 mcp
 | `redock` | As if the console was taken out of the dock and put back |
 | `usb_log` | What the console and the controller said to each other |
 
+### Models that cannot see
+
+Some models take no pictures, and some clients drop them without telling you. For those, start
+the server with `--text`. Every picture then arrives as text. This needs macOS on your computer,
+because it uses the text recognition built into it.
+
+```console
+$ codex mcp add switch2 -- /path/to/switch2-nanokvm/switch2 mcp --text
+$ ./switch2 text
+[screen: recognized]
+Close the software you're using?
+Any unsaved data will be lost.
+Cancel | >>Close<<
+```
+
+- Homebrew that prints to the standard libnx console is compared with the font that drew it, so
+  hex values come out exact. On 20 such screens every character matched.
+- Everything else goes through macOS text recognition. It reads menus well and misreads small
+  or decorative text now and then, so do not rely on it for long numbers.
+- `>>...<<` marks the selected item in system menus, dialogs and hbmenu. Inside games it
+  is usually missing, and so are icons and pictures.
+
+A screen takes 0.5 to 1.2 seconds. The first one after a macOS update can take half a minute.
+
+With `--text` there is one more tool, `watch`. It presses what you give it, looks about once a
+second, and returns only the new lines. It ends when the text you wait for appears, when the
+homebrew closes, or after 45 seconds (300 at most). On the command line the output has this form
+(made-up program):
+
+```console
+$ ./switch2 watch --until "done" --seconds 60 A
+[watch: "done" appeared after 21 s]
+1/3 opening files
+2/3 measuring
+[this line 14 times or more]
+==== done, press + to exit
+```
+
+It keeps lines that scroll away between two looks, folds repeats, and says so when a whole
+screen went by too fast to follow. Identical lines cannot be counted exactly, hence "or more".
+
+### Access and safety
+
+A failed press says which kind of failure it was. "Nothing was pressed" is safe to repeat. After
+"unknown result" some of the buttons may have reached the console, so the agent gets the screen
+to check first. On the command line the second kind is exit code 3. Steps that no controller can
+do, such as `UP+DOWN`, are refused before anything is sent.
+
 If the KVM's built-in MCP service is on (Settings > AI), its tools are in the same list. Its API
 key is read on the KVM and stays there.
 
@@ -274,6 +323,7 @@ check. The script repeats a failed write, and if it keeps failing it puts Sipeed
 | `kvm/switch2.py` | KVM | The Pro Controller, screenshots, sleep and wake |
 | `kvm/mcp_server.py` | KVM | MCP server |
 | `kvm/dock_firmware.sh` | KVM | Writes the dock chip and checks the result |
+| `mac/` | Your Mac | Turns the screen into text |
 | `firmware/dockfw.py` | Your computer | Builds the patched dock firmware |
 
 Only the Python standard library is used. What the console sends over USB, and how the dock
@@ -298,6 +348,10 @@ They need no hardware. The firmware patch is executed in a small 8051 interprete
 - [omakoto/raspberry-switch-control](https://github.com/omakoto/raspberry-switch-control) and
   [chuu-p/nixos](https://github.com/chuu-p/nixos): a working wired controller on Linux
 - [sipeed/NanoKVM-Go](https://github.com/sipeed/NanoKVM-Go): an open KVM
+- [ItsNerisma/kaihen-remote-devtools](https://github.com/ItsNerisma/kaihen-remote-devtools): the
+  ideas of watching for changes and of telling a failed press from an unknown one
+- [switchbrew/libnx](https://github.com/switchbrew/libnx): the console font, under its
+  [ISC license](mac/console_font.LICENSE)
 
 Not affiliated with Nintendo or Sipeed. Use it on your own console and at your own risk.
 MIT license.

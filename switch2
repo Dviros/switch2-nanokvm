@@ -3,10 +3,14 @@
 #
 #   switch2 install            copy the programs to the KVM
 #   switch2 shot [FILE.jpg]    save a screenshot (default: switch2.jpg)
+#   switch2 text               print the screen as text (macOS)
+#   switch2 watch [--until TEXT] [--seconds N] [STEP...]
+#                              press, then print the new lines until TEXT appears (macOS)
 #   switch2 press STEP...      for example: switch2 press HOME wait:1000 'RIGHT*2' A
 #   switch2 on | off | status | wake | redock | log
 #   switch2 check ADDRESS      is the console at this IP address frozen?
-#   switch2 mcp                MCP server on stdin and stdout, for agents
+#   switch2 mcp [--text]       MCP server on stdin and stdout, for agents
+#                              --text: text in place of pictures, for models without vision (macOS)
 #   switch2 dock-firmware status | stock | FILE
 #                              show or write the dock chip firmware, see firmware/dockfw.py
 #
@@ -41,11 +45,22 @@ case "${1:-}" in
     mv "$out.part" "$out"
     echo "$out"
     ;;
+  text)
+    kvm "python3 $dir/switch2.py shot" | python3 "$here/mac/screen_text.py" read
+    ;;
+  watch)
+    shift
+    exec python3 -u "$here/mac/screen_text.py" watch "$@"
+    ;;
   press | on | off | status | wake | redock | check | log)
     kvm "python3 $dir/switch2.py $(printf '%q ' "$@")"
     ;;
   mcp)
-    kvm "python3 -u $dir/mcp_server.py"
+    case "${2:-}" in
+      "") kvm "python3 -u $dir/mcp_server.py" ;;
+      --text) exec python3 -u "$here/mac/screen_text.py" mcp ;;
+      *) usage >&2; exit 2 ;;
+    esac
     ;;
   dock-firmware)
     case "${2:-}" in

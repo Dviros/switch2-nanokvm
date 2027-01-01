@@ -23,6 +23,8 @@ CLI = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 INSTRUCTIONS = """\
 You see and control a real Nintendo Switch 2. Work in small steps: screenshot, press, look again.
 - press returns the screen after the buttons. Wait about 1000 ms for menus, longer for games.
+- A press that fails with "nothing was pressed" is safe to repeat. After "unknown result" look
+  at the screen first: the buttons may have been pressed.
 - No picture means the console sleeps: call wake.
 - A wakes things up in the wrong place: on the HOME menu it starts the selected game.
   To leave the lock screen press L three times.
@@ -133,8 +135,14 @@ def connect_built_in():
 
 def cli(*args):
     """Run switch2.py as its own process: it holds the lock that keeps agents apart."""
-    p = subprocess.run([*CLI, *args], capture_output=True, text=True, timeout=600,
-                       stdin=subprocess.DEVNULL)
+    try:
+        p = subprocess.run([*CLI, *args], capture_output=True, text=True, timeout=600,
+                           stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        raise switch2.Unsure("unknown result, no answer for 10 minutes. Look at the screen "
+                             "before you press again") from None
+    if p.returncode == 3:
+        raise switch2.Unsure(p.stderr.strip()[-400:])
     if p.returncode:
         raise RuntimeError((p.stderr or p.stdout).strip()[-400:] or "failed")
     return p.stdout.strip()
@@ -160,12 +168,16 @@ def call(name, args, built_in):
         steps = args["steps"]
         if not isinstance(steps, list) or not steps or not all(isinstance(s, str) for s in steps):
             raise ValueError("steps must be a list of strings")
-        out = [text(cli("press", *steps))]
+        result = {}
         try:
-            out.append(picture())
+            out = [text(cli("press", *steps))]
+        except switch2.Unsure as e:
+            out, result = [text(str(e))], {"isError": True}
+        try:
+            out.append(picture())                  # also shows what an unsure press did
         except (OSError, RuntimeError) as e:       # the buttons were pressed all the same
             out.append(text(str(e)))
-        return {"content": out}
+        return {"content": out, **result}
     if name == "wake":
         return {"content": [text(cli("wake")), picture()]}
     if name == "controller":
@@ -200,7 +212,7 @@ def handle(m, built_in):
     elif method == "tools/call":
         try:
             result = call(params.get("name"), params.get("arguments") or {}, built_in)
-        except Exception as e:                     # told to the agent; the server stays up
+        except (Exception, switch2.Unsure) as e:   # told to the agent; the server stays up
             result = {"content": [text(f"{type(e).__name__}: {e}")], "isError": True}
     else:
         return {"jsonrpc": "2.0", "id": m["id"],

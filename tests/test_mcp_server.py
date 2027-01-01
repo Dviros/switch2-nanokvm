@@ -1,7 +1,10 @@
 """MCP messages with a pretend KVM; no hardware needed."""
 import json
 import os
+import socket
 import sys
+import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -15,6 +18,35 @@ class FakeBuiltIn:
 
     def rpc(self, method, params):
         return {"content": [m.text(params["name"])]}
+
+
+class CommandLine(unittest.TestCase):
+    """The real switch2.py process, which ends before it touches any hardware."""
+
+    def test_exit_codes(self):
+        with tempfile.TemporaryDirectory() as d:
+            script = os.path.join(d, "run.py")
+            with open(script, "w") as f:
+                f.write("import runpy, sys\n"
+                        "sys.path.insert(0, %r)\n"
+                        "import socket, switch2\n"
+                        "source = open(switch2.__file__).read()\n"
+                        "source = source.replace('if not on():', 'if False:')\n"
+                        "source = source.replace(switch2.LOCK, %r).replace(switch2.SOCK, %r)\n"
+                        "exec(compile(source, 'switch2.py', 'exec'), {'__name__': '__main__'})\n"
+                        % (os.path.dirname(m.__file__), os.path.join(d, "lock"), os.path.join(d, "s")))
+            with mock.patch.object(m, "CLI", [sys.executable, script]):
+                with self.assertRaisesRegex(RuntimeError, "nothing was pressed"):
+                    m.cli("press", "UP+DOWN")
+                with self.assertRaisesRegex(RuntimeError, "not running"):
+                    m.cli("press", "A")
+                srv = socket.socket(socket.AF_UNIX)
+                self.addCleanup(srv.close)
+                srv.bind(os.path.join(d, "s"))
+                srv.listen(1)
+                threading.Thread(target=lambda: srv.accept()[0].close(), daemon=True).start()
+                with self.assertRaisesRegex(m.switch2.Unsure, "unknown result"):
+                    m.cli("press", "A")
 
 
 class Server(unittest.TestCase):
@@ -63,6 +95,15 @@ class Server(unittest.TestCase):
             r = self.tool("press", steps=["sleep"])
         self.assertNotIn("isError", r)
         self.assertIn("wake", r["content"][1]["text"])
+
+    def test_unsure_press_shows_the_screen(self):
+        def unsure(*args):
+            raise m.switch2.Unsure("unknown result")
+        with mock.patch.object(m, "cli", unsure):
+            press, wake = self.tool("press", steps=["A"]), self.tool("wake")
+        self.assertTrue(press["isError"])
+        self.assertEqual([c["type"] for c in press["content"]], ["text", "image"])
+        self.assertTrue(wake["isError"])           # and the server is still alive
 
     def test_bad_arguments(self):
         for name, args in (("press", {}), ("press", {"steps": []}), ("press", {"steps": "A"}),

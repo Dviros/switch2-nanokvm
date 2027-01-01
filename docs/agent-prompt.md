@@ -14,6 +14,19 @@ How to work
 3. Menus need about 1000 ms, so end a press with "wait:1000". Games need longer.
 4. The first press after connecting only registers the controller. Press L for that.
 
+If the screen arrives as text
+- "exact" text is right to the character. "recognized" text can have wrong digits or letters.
+- >>text<< is the selected item, the one A acts on. On the HOME menu the line above the games
+  names the selected one. If nothing is marked, you do not know the selection: do not press A.
+- To follow a running program, call watch once, with the steps that start it and the text that
+  ends it: {"steps": ["A"], "until": "done", "seconds": 120}. Do not take screenshots in a loop.
+  If the time is over, call watch again without steps: pressing again could start it twice.
+- "no text on it" can be a video, a game or a black screen. Wait a few seconds and look again.
+
+If a press fails
+- "nothing was pressed": correct the step and try again.
+- "unknown result": some buttons may have arrived. Look at the screen before you press again.
+
 Steps for press
   "A"  "DOWN*3"  "L+R"  "HOME:1200" (hold, ms)  "wait:500"
   "LS:100,0:300" (left stick, x and y from -100 to 100, up is positive)
