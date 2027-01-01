@@ -7,12 +7,47 @@ The KVM takes the place of the dock and of the controller. It receives the conso
 (1080p at 60 fps) and is a wired Pro Controller at the same time. The console needs no
 modification.
 
+![The console's button test lights up A, B, X, Y and twelve more, one after the other](docs/images/button-test.gif)
+
+*The console's own "Test Controller Buttons" screen while this project presses all 16 buttons.
+Recorded through the KVM.*
+
 ```console
 $ ./switch2 press HOME wait:1000 'RIGHT*2' A
 done
 $ ./switch2 shot
 switch2.jpg
 ```
+
+An agent gets the same two abilities, look and press, through [MCP](#for-ai-agents).
+
+## How it works
+
+```mermaid
+flowchart TD
+    you["You<br/>./switch2 press A"] -- "SSH" --> main
+    agent["AI agent"] -- "MCP over SSH" --> main
+    subgraph kvm["NanoKVM Go or Go+"]
+        main["switch2 programs"]
+        pad["USB port<br/>acts as a Pro Controller"]
+        video["Video capture"]
+        dock["Dock chip<br/>acts as a Switch 2 dock"]
+        main -- "buttons, 125 times a second" --> pad
+        video -- "screenshots" --> main
+        dock -- "1080p60" --> video
+    end
+    pad -- "USB" --> ns2["Nintendo Switch 2"]
+    ns2 -- "picture" --> dock
+    charger["USB-C charger"] -- "power" --> dock
+```
+
+Everything between the KVM and the console runs over one USB-C cable. Three things happen on it:
+
+1. The KVM's dock chip answers the console's questions like a Switch 2 dock, so the console
+   switches to TV mode and sends its picture. Sipeed's firmware already does this.
+2. `switch2.py` turns the KVM's USB port into a Pro Controller. It answers what the console asks
+   a controller (device info, stick calibration, colours) and then reports the buttons.
+3. Each screenshot is a fresh frame from the KVM's video capture, taken on request.
 
 ## What works
 
@@ -27,6 +62,15 @@ app 0.2.7), on 1 January 2027.
 | Screenshots | 1080p JPEG, also while someone watches in the browser |
 | Sleep and wake | Works remotely, also from deep sleep, see [below](#sleep-and-wake) |
 | MCP server | Screenshot, buttons, wake, USB log, and the KVM's own tools |
+
+![The HOME menu before and after one press of the left stick](docs/images/home-menu.jpg)
+
+*Before and after `press LS:100,0:120`, one nudge of the left stick. The icon at the bottom left is
+the emulated controller, as player 1.*
+
+![System settings showing system version 23.0.0](docs/images/system-version.jpg)
+
+*The system version of the console, reached with the same buttons.*
 
 Motion, rumble and NFC are not included. CAPTURE, SL and SR are untested.
 
@@ -101,18 +145,69 @@ The last three start from the HOME menu, with the game selected and no game open
 
 ## For AI agents
 
-`./switch2 mcp` is an MCP server on standard input and output.
+A game console has no API, no accessibility tree and no command line. An agent that can look at
+the screen and press buttons does not need one.
+
+```mermaid
+flowchart TD
+    task(["Task in plain words"]) --> look
+    look["screenshot<br/>about 0.1 s"] --> think{"What is on the screen?"}
+    think -- "the next step is clear" --> press["press<br/>for example DOWN*2, A"]
+    press -- "returns the new screen" --> think
+    think -- "no picture" --> wake["wake<br/>about 14 s"]
+    wake --> look
+    think -- "nothing changes" --> check["check_freeze"]
+    check -- "busy" --> look
+    check -- "frozen" --> human["A person holds<br/>the POWER button"]
+    think -- "buying, deleting, changing settings" --> ask["Ask the user"]
+    ask --> press
+    think -- "goal reached" --> done(["Report what is on the screen"])
+```
+
+`press` returns the screen after the buttons, so every action comes with its result. The agent
+compares it with what it expected and corrects itself.
+
+This project was tested that way. Claude Code drove the console through these tools while the
+owner gave directions:
+
+- It opened the console's own button test, pressed every button and checked each symbol.
+- It mapped the way through Civilization VII from screenshots. The owner's tip was to skip the
+  videos with A. On a timer that failed, so the agent tried B, saw that B skips a video and does
+  nothing on the main menu, and built the `civ7` shortcut on it.
+- It noticed that the picture stayed black after sleep, compared good and bad runs in the logs,
+  and found the order of steps that `wake` now uses.
+
+It also got things wrong along the way, such as restarting the dock chip while the console slept,
+which made waking worse. Watch an agent the first time, as you would watch a person with your
+console.
+
+### Connecting an agent
+
+`./switch2 mcp` is an MCP server on standard input and output. Any MCP client that can start a
+command can use it. Claude Code is the one I have used it with.
 
 ```console
 $ claude mcp add --scope user switch2 -- /path/to/switch2-nanokvm/switch2 mcp
 $ codex mcp add switch2 -- /path/to/switch2-nanokvm/switch2 mcp
 ```
 
-Tools: `screenshot`, `press`, `wake`, `controller`, `redock`, `check_freeze`, `usb_log`. If the KVM's built-in
-MCP service is on (Settings > AI), its tools are in the same list. Its API key is read on the
-KVM and stays there.
+| Tool | Purpose |
+|---|---|
+| `screenshot` | The screen, or a part of it |
+| `press` | Buttons, sticks, combinations and shortcuts, then the new screen |
+| `wake` | Wakes the console and brings the picture back |
+| `check_freeze` | Tells frozen from busy or asleep |
+| `controller` | Switches between controller and the KVM's keyboard and mouse |
+| `redock` | As if the console was taken out of the dock and put back |
+| `usb_log` | What the console and the controller said to each other |
 
-[docs/agent-prompt.md](docs/agent-prompt.md) has a prompt you can give to any agent.
+If the KVM's built-in MCP service is on (Settings > AI), its tools are in the same list. Its API
+key is read on the KVM and stays there.
+
+[docs/agent-prompt.md](docs/agent-prompt.md) has a prompt to start from. It tells the agent how to
+work in small steps and when to ask you first. Those are instructions, not a lock: the server
+carries out whatever it is told. Two agents cannot press buttons at the same moment, but they can
+take turns and confuse each other.
 
 Anyone who can reach this server controls your console, so treat access to the KVM like access
 to the console itself.
@@ -171,7 +266,7 @@ check. The script repeats a failed write, and if it keeps failing it puts Sipeed
 - The console remembers the emulated controller as a paired Pro Controller.
 - A system update can break any of this.
 
-## How it works
+## Files
 
 | File | Runs on | Purpose |
 |---|---|---|
