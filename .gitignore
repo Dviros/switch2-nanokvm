@@ -1,0 +1,6 @@
+__pycache__/
+*.bin
+*.jpg
+*.part
+*.log
+.DS_Store
